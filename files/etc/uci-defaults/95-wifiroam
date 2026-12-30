@@ -1,0 +1,15 @@
+#!/bin/sh
+# 内置安装 wifiroam（本地 apk 文件，首次启动即可用，无需联网）
+# 成功则删除 /etc/wifiroam 与自身；失败保留，下次启动重试
+[ -d /etc/wifiroam ] || exit 0
+command -v apk >/dev/null 2>&1 || exit 0
+
+if apk add --allow-untrusted /etc/wifiroam/*.apk; then
+	/etc/init.d/wifiroam enable 2>/dev/null
+	/etc/init.d/rpcd restart 2>/dev/null
+	rm -f /tmp/luci-indexcache*
+	rm -rf /etc/wifiroam
+	exit 0
+fi
+echo "wifiroam: 本地 apk 安装失败，下次启动重试" > /dev/console 2>/dev/null
+exit 1
