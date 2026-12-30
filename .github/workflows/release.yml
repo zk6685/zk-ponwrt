@@ -85,16 +85,23 @@ jobs:
             sed -i '/^include \$(TOPDIR)\/rules.mk$/a CONFIG_USE_RUST_TOOLCHAIN:=y' "$m"
             grep -nE 'rust-package.mk|PKG_BUILD_DEPENDS' "$m" || true
           done
-          # airoha-pon-daemons 依赖 aes/cmac，源码未带 vendor 目录，必须真正放开 cargo 的离线模式：
-          # rust-package.mk 中 CARGO_PKG_ARGS = $(if $(PKG_SKIP_DOWNLOAD),,--offline)，
-          # 且 RUST_PKG_LOCKED 默认 1 会再追加 --locked；只清 CARGO_PKG_ARGS 无效，
-          # 结果就是 "error: no matching package named `cmac` found ... offline mode"。
-          # 只在 rules.mk include 之后插入三行（同时规避 Makefile 末行无换行/续行的问题）。
+          # airoha-pon-daemons 依赖 aes/cmac，源码未带 vendor 目录，必须真正放开 cargo 的离线模式。
+          # 注意两个坑：
+          #   a) rust-package.mk 里 CARGO_PKG_ARGS = $(if $(PKG_SKIP_DOWNLOAD),,--offline)，
+          #      只清 CARGO_PKG_ARGS 无效，必须让 PKG_SKIP_DOWNLOAD 非空；
+          #   b) include/package.mk 第 14 行是 PKG_SKIP_DOWNLOAD=$(USE_SOURCE_DIR)$(USE_GIT_TREE)$(USE_GIT_SRC_CHECKOUT)，
+          #      在 rules.mk 之后、package.mk 之前设置的 PKG_SKIP_DOWNLOAD 会被它清空，
+          #      所以必须插在 rust-package.mk 的 include 之后（变量是递归求值，recipe 展开时读到 1 即可）。
           DM=feeds/pon_userspace/airoha-pon-daemons/Makefile
-          if [ -f "$DM" ] && ! grep -q '^PKG_SKIP_DOWNLOAD:=1$' "$DM"; then
-            printf 'RUST_PKG_LOCKED:=0\nPKG_SKIP_DOWNLOAD:=1\nCARGO_PKG_ARGS:=\n' > /tmp/pon_daemons_extra.mk
-            sed -i '/^include \$(TOPDIR)\/rules.mk$/r /tmp/pon_daemons_extra.mk' "$DM"
-            grep -nE '^(RUST_PKG_LOCKED|PKG_SKIP_DOWNLOAD|CARGO_PKG_ARGS)' "$DM" || true
+          if [ -f "$DM" ]; then
+            # RUST_PKG_LOCKED 必须在 rust-package.mk 被 include 之前置 0，否则 --locked 已经加进去了
+            grep -q '^RUST_PKG_LOCKED:=0$' "$DM" || \
+              sed -i '/^include \$(TOPDIR)\/rules.mk$/a RUST_PKG_LOCKED:=0' "$DM"
+            if ! grep -q '^PKG_SKIP_DOWNLOAD:=1$' "$DM"; then
+              printf 'PKG_SKIP_DOWNLOAD:=1\n' > /tmp/pon_daemons_skip.mk
+              sed -i '/^include \$(TOPDIR)\/include\/rust-package.mk$/r /tmp/pon_daemons_skip.mk' "$DM"
+            fi
+            grep -nE '^(RUST_PKG_LOCKED|PKG_SKIP_DOWNLOAD|CARGO_PKG_ARGS)|^include .*rust-package.mk' "$DM" || true
           fi
           # 本 base 的 Kconfig 没有 RUST_PREFER_DYNAMIC 符号，RUST_PKG_DEPENDS 里的
           # "+RUST_PREFER_DYNAMIC:libstd-rust" 会被静默丢弃；而这两个包实际以 -Cprefer-dynamic
