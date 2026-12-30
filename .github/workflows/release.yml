@@ -183,7 +183,23 @@ jobs:
           exit 0
 
       - name: Build ${{ matrix.target }}
-        run: make -j"$(nproc)"
+        run: |
+          set +e
+          make -j"$(nproc)" 2>&1 | tee /tmp/build.log
+          rc=${PIPESTATUS[0]}
+          echo "world rc=$rc"
+          if [ "$rc" -ne 0 ]; then
+            # 失败后立刻用 V=s 单编三个 Rust 包：此时工具链/依赖都已就绪，
+            # 只需一两分钟就能把那句没有上下文的 "failed to build" 变成真实报错。
+            grep -nE "failed to build|Error [0-9]+" /tmp/build.log | tail -n 20
+            for p in airoha-ponctl airoha-pon-daemons; do
+              echo "########## verbose $p"
+              make -j1 V=s "package/feeds/pon_userspace/$p/compile" > "/tmp/v-$p.log" 2>&1
+              echo "verbose $p rc=$?"
+              tail -n 120 "/tmp/v-$p.log"
+            done
+          fi
+          exit "$rc"
 
       - name: Pack ${{ matrix.target }}
         run: |
