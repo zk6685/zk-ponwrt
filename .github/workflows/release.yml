@@ -49,8 +49,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             asciidoc autoconf automake autopoint binutils bison build-essential \
-            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \
-            gettext git g++-multilib gcc-multilib gperf help2man intltool \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler dwarves flex \
+            gawk gettext git g++-multilib gcc-multilib gperf help2man intltool \
             libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
             libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
             libtool libyaml-dev lld llvm ninja-build p7zip-full patch pkgconf \
@@ -70,6 +70,21 @@ jobs:
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
+
+      - name: Vendor relay packages
+        run: |
+          set -euxo pipefail
+          # 中继 AP 模式：luci-app-router-tool 取自 VIKINGYFY/immortalwrt（默认分支 owrt）
+          # 该包自带 patches/001..005 五个针对 LuCI 25.12 的补丁，随包内 Build/Patch 自动应用
+          rm -rf /tmp/vk package/luci-app-router-tool
+          git clone --depth 1 --filter=blob:none --sparse -b owrt \
+            https://github.com/VIKINGYFY/immortalwrt.git /tmp/vk
+          git -C /tmp/vk sparse-checkout set package/viking/luci-app-router-tool
+          cp -a /tmp/vk/package/viking/luci-app-router-tool package/luci-app-router-tool
+          # feeds 里若已有同名包先删掉，避免重复定义
+          rm -rf feeds/luci/applications/luci-app-router-tool
+          ls -l package/luci-app-router-tool
+          ls -l package/luci-app-router-tool/patches
 
       - name: Load repository signing key
         env:
@@ -91,7 +106,7 @@ jobs:
             configs/release.config .config.ci configs/zk-apps.config > .config
           make defconfig
           echo '----- 生效的 dae / 插件关键配置 -----'
-          grep -E '^(CONFIG_DEVEL=|CONFIG_KERNEL_DEBUG_INFO|# CONFIG_KERNEL_DEBUG_INFO_REDUCED|CONFIG_KERNEL_CGROUP|CONFIG_KERNEL_BPF_EVENTS|CONFIG_KERNEL_KPROBES|CONFIG_BPF_TOOLCHAIN_HOST|CONFIG_KERNEL_XDP_SOCKETS|CONFIG_PACKAGE_kmod-xdp-sockets-diag|CONFIG_PACKAGE_honk|CONFIG_PACKAGE_luci-app-honk|CONFIG_PACKAGE_tailscale|CONFIG_PACKAGE_luci-app-tailscale-community|CONFIG_PACKAGE_quickfile|CONFIG_PACKAGE_luci-app-quickfile)' .config || true
+          grep -E '^(CONFIG_DEVEL=|CONFIG_KERNEL_DEBUG_INFO|# CONFIG_KERNEL_DEBUG_INFO_REDUCED|CONFIG_KERNEL_CGROUP|CONFIG_KERNEL_BPF_EVENTS|CONFIG_KERNEL_KPROBES|CONFIG_BPF_TOOLCHAIN_HOST|CONFIG_KERNEL_XDP_SOCKETS|CONFIG_PACKAGE_kmod-xdp-sockets-diag|CONFIG_PACKAGE_honk|CONFIG_PACKAGE_luci-app-honk|CONFIG_PACKAGE_tailscale|CONFIG_PACKAGE_luci-app-tailscale-community|CONFIG_PACKAGE_quickfile|CONFIG_PACKAGE_luci-app-quickfile|CONFIG_PACKAGE_luci-app-router-tool)' .config || true
 
       - name: Cache compiler output
         uses: actions/cache@v4
@@ -112,22 +127,27 @@ jobs:
           # 产物命名规则：zk-ponwrt-<原文件名去掉 openwrt-> -<YYYYMMDD-HH.MM.SS>.<扩展名>
           TS=$(date +'%Y%m%d-%H.%M.%S')
           D="bin/targets/airoha/${{ matrix.target }}"
+          mkdir -p release
           for f in "$D"/*.itb "$D"/*.bin; do
             [ -e "$f" ] || continue
             b=$(basename "$f"); e="${b##*.}"; n="${b%.*}"
             n="${n#openwrt-}"
-            mv "$f" "$D/zk-ponwrt-${n}-${TS}.${e}"
-            echo "renamed -> zk-ponwrt-${n}-${TS}.${e}"
+            cp "$f" "release/zk-ponwrt-${n}-${TS}.${e}"
+            echo "firmware -> zk-ponwrt-${n}-${TS}.${e}"
           done
-          mkdir release
-          tar --zstd -cf "release/zk-ponwrt-${{ matrix.target }}-${TS}.tar.zst" \
-            -C bin/targets/airoha "${{ matrix.target }}"
+          # 软件包仓库（honk / tailscale 等 =m 包，供装好固件后在设备上自行安装）
+          if [ -d "$D/packages" ]; then
+            tar --zstd -cf "release/zk-ponwrt-${{ matrix.target }}-packages-${TS}.tar.zst" \
+              -C "$D" packages
+            echo "packages -> zk-ponwrt-${{ matrix.target }}-packages-${TS}.tar.zst"
+          fi
+          ls -l release
 
       - name: Upload ${{ matrix.target }}
         uses: actions/upload-artifact@v4
         with:
           name: ponwrt-${{ matrix.target }}
-          path: release/*.tar.zst
+          path: release/*
           if-no-files-found: error
           retention-days: 7
 
@@ -139,7 +159,7 @@ jobs:
       contents: write
 
     steps:
-      - name: Download firmware archives
+      - name: Download firmware artifacts
         uses: actions/download-artifact@v4
         with:
           pattern: ponwrt-*
@@ -148,7 +168,7 @@ jobs:
 
       - name: Create checksums
         working-directory: release
-        run: sha256sum *.tar.zst > sha256sums
+        run: sha256sum * > sha256sums
 
       - name: Create GitHub release
         env:
@@ -158,12 +178,17 @@ jobs:
         run: |
           args=(
             "$RELEASE_TAG"
-            release/*.tar.zst
-            release/sha256sums
+            release/*
             --repo "$GITHUB_REPOSITORY"
             --target "$GITHUB_SHA"
-            --title "PonWrt $RELEASE_TAG"
-            --generate-notes
+            --title "PonWrt DAEPON $RELEASE_TAG"
+            --notes "DAEPON 固件（airoha an7581 + an7583，独立镜像格式，hostname DAEPON，build by zk6685）
+
+          内置：dae/daed 所需的 DEVEL、DEBUG_INFO(BTF/BTF_MODULES)、CGROUPS、CGROUP_BPF、BPF_EVENTS、BPF_TOOLCHAIN_HOST、XDP_SOCKETS、kmod-xdp-sockets-diag 全量开启；kmod-sched-core/sched-bpf/veth 已内置。
+
+          不预装（改为自行安装）：honk、tailscale 本体与对应 LuCI/中文包已编成 apk，随 packages 包提供。
+
+          新增：中继 AP 模式 luci-app-router-tool（含 LuCI 25.12 补丁）、quickfile 文件管理器（luci-app-quickfile + 中文）。"
           )
           if [ "$PRERELEASE" = true ]; then
             args+=(--prerelease)
