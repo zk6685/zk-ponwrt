@@ -5,6 +5,10 @@
 
 include $(TOPDIR)/rules.mk
 
+# 本 base 的 Kconfig 没有 USE_RUST_TOOLCHAIN 选项，make 层必须显式置位，
+# 否则 rust-values.mk 会要求 feeds 里已不存在的 rust/host
+CONFIG_USE_RUST_TOOLCHAIN:=y
+
 PKG_NAME:=quickfile
 PKG_VERSION:=2.0.9
 PKG_RELEASE:=1
