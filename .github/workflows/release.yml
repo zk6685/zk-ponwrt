@@ -147,6 +147,26 @@ jobs:
       - name: Download sources
         run: make download -j"$(nproc)"
 
+      # 只编这三个 Rust 包，V=s 全量输出，几分钟内就能看到 cargo 的真实报错，
+      # 不必等 world 跑到第 90 分钟才拿到一句 "failed to build"。
+      - name: Probe Rust packages (verbose, non-fatal)
+        run: |
+          set -x
+          ls -l staging_dir/host/bin/ 2>/dev/null | grep -E 'rustc|cargo' || echo "NO host rustc/cargo in staging_dir/host/bin"
+          staging_dir/host/bin/rustc --version --verbose 2>&1 | head -5 || true
+          staging_dir/host/bin/cargo --version 2>&1 || true
+          ls -l staging_dir/usr/lib/rust 2>/dev/null || echo "NO target rust sysroot (libstd-rust 未构建)"
+          set +e
+          for p in package/feeds/pon_userspace/airoha-ponctl \
+                   package/feeds/pon_userspace/airoha-pon-daemons \
+                   package/quickfile; do
+            echo "########## probe $p"
+            make -j1 V=s "$p/compile" > "/tmp/probe-$(basename $p).log" 2>&1
+            echo "probe $p rc=$?"
+            tail -n 150 "/tmp/probe-$(basename $p).log"
+          done
+          exit 0
+
       - name: Build ${{ matrix.target }}
         run: make -j"$(nproc)"
 
