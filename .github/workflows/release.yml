@@ -87,6 +87,18 @@ jobs:
           done
           # airoha-pon-daemons 依赖 aes/cmac 两个 crate，源码未带 vendor 目录，允许 cargo 在线拉取
           sed -i '$a CARGO_PKG_ARGS:=' feeds/pon_userspace/airoha-pon-daemons/Makefile
+          # 本 base 的 Kconfig 没有 RUST_PREFER_DYNAMIC 符号，RUST_PKG_DEPENDS 里的
+          # "+RUST_PREFER_DYNAMIC:libstd-rust" 会被静默丢弃；而这两个包实际以 -Cprefer-dynamic
+          # 编译，产物动态链接 libstd-<id>.so，打包校验会报
+          # "Package airoha-ponctl is missing dependencies for the following libraries"。
+          # 显式补运行时依赖（libstd-rust 由 package/libs/libstd-rust 提供）。
+          for m in feeds/pon_userspace/airoha-ponctl/Makefile \
+                   feeds/pon_userspace/airoha-pon-daemons/Makefile; do
+            [ -f "$m" ] || continue
+            grep -q 'libstd-rust' "$m" ||
+              sed -i '/^[[:space:]]*DEPENDS:=.*RUST_ARCH_DEPENDS/s/$/ +libstd-rust/' "$m"
+            grep -n 'DEPENDS' "$m" || true
+          done
           ./scripts/feeds install -a
 
       - name: Vendor relay packages
