@@ -79,6 +79,10 @@ jobs:
             [ -f "$m" ] || continue
             sed -i 's#\$(TOPDIR)/feeds/packages/lang/rust/rust-package.mk#$(TOPDIR)/include/rust-package.mk#' "$m"
             sed -i '/^PKG_BUILD_DEPENDS:=rust\/host$/d' "$m"
+            # 本 base 的 Kconfig 没有 USE_RUST_TOOLCHAIN 选项，make 层看不到它时
+            # rust-values.mk 会把依赖判定成 feeds 里已不存在的 rust/host，所以在包内显式置位，
+            # 走 tools/rust + libstd-rust（sysroot）这条路
+            sed -i '/^include \$(TOPDIR)\/rules.mk$/a CONFIG_USE_RUST_TOOLCHAIN:=y' "$m"
             grep -nE 'rust-package.mk|PKG_BUILD_DEPENDS' "$m" || true
           done
           # airoha-pon-daemons 依赖 aes/cmac 两个 crate，源码未带 vendor 目录，允许 cargo 在线拉取
