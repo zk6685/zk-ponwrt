@@ -201,29 +201,28 @@ jobs:
       - name: Build ${{ matrix.target }}
         run: |
           set +e
-          # 1) 先把 target（工具链 + 内核）单独编出来。
-          # world 用 -j 并行时，kmod（package/kernel/mt76、airoha-pon-frontends 等）
-          # 会早于 build_dir/.../linux-6.18.67/.config 就绪就开跑，make 报
-          # "No rule to make target .../.config"，表现为 0.3 秒的
-          # "ERROR: package/kernel/mt76 failed to build"（run -12 的 an7583）。
-          # 内核先落盘，这个顺序竞态就不存在了。
-          make -j"$(nproc)" target/compile 2>&1 | tee /tmp/target.log
-          trc=${PIPESTATUS[0]}
-          echo "target rc=$trc"
-          if [ "$trc" -ne 0 ]; then
-            grep -nE "failed to build|Error [0-9]+" /tmp/target.log | tail -n 20
-            tail -n 150 /tmp/target.log
-            exit "$trc"
-          fi
-          ls -l build_dir/target-*/linux-*/linux-*/.config || echo NO_KERNEL_CONFIG
-          # 2) 再跑 world
           make -j"$(nproc)" 2>&1 | tee /tmp/build.log
           rc=${PIPESTATUS[0]}
           echo "world rc=$rc"
           if [ "$rc" -ne 0 ]; then
-            # 失败后立刻用 V=s 单编可疑包：此时工具链/内核都已就绪，
-            # 只需一两分钟就能把那句没有上下文的 "failed to build" 变成真实报错。
             grep -nE "failed to build|Error [0-9]+" /tmp/build.log | tail -n 20
+            # OpenWrt 把每个包的编译输出重定向到 logs/<路径>/compile.txt，
+            # runner 日志里只剩一句没有上下文的 "ERROR: xxx failed to build"（mt76 就是 0.3 秒那种）。
+            # 这里把可疑包的 compile.txt 打出来，才拿得到真实报错。
+            for f in logs/package/kernel/mt76/compile.txt \
+                     logs/package/kernel/mac80211/compile.txt \
+                     logs/target/linux/compile.txt \
+                     logs/package/feeds/pon_drivers/airoha-pon-frontends/compile.txt \
+                     logs/package/feeds/pon_userspace/airoha-ponctl/compile.txt \
+                     logs/package/feeds/pon_userspace/airoha-pon-daemons/compile.txt \
+                     logs/package/quickfile/compile.txt; do
+              if [ -f "$f" ]; then
+                echo "########## $f (tail 200)"
+                tail -n 200 "$f"
+              fi
+            done
+            echo '########## logs/package/kernel 下的 compile.txt'
+            ls -lt logs/package/kernel/*/compile.txt 2>/dev/null || true
             for p in package/feeds/pon_userspace/airoha-ponctl \
                      package/feeds/pon_userspace/airoha-pon-daemons \
                      package/kernel/mt76; do
