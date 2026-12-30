@@ -201,18 +201,36 @@ jobs:
       - name: Build ${{ matrix.target }}
         run: |
           set +e
+          # 1) 先把 target（工具链 + 内核）单独编出来。
+          # world 用 -j 并行时，kmod（package/kernel/mt76、airoha-pon-frontends 等）
+          # 会早于 build_dir/.../linux-6.18.67/.config 就绪就开跑，make 报
+          # "No rule to make target .../.config"，表现为 0.3 秒的
+          # "ERROR: package/kernel/mt76 failed to build"（run -12 的 an7583）。
+          # 内核先落盘，这个顺序竞态就不存在了。
+          make -j"$(nproc)" target/compile 2>&1 | tee /tmp/target.log
+          trc=${PIPESTATUS[0]}
+          echo "target rc=$trc"
+          if [ "$trc" -ne 0 ]; then
+            grep -nE "failed to build|Error [0-9]+" /tmp/target.log | tail -n 20
+            tail -n 150 /tmp/target.log
+            exit "$trc"
+          fi
+          ls -l build_dir/target-*/linux-*/linux-*/.config || echo NO_KERNEL_CONFIG
+          # 2) 再跑 world
           make -j"$(nproc)" 2>&1 | tee /tmp/build.log
           rc=${PIPESTATUS[0]}
           echo "world rc=$rc"
           if [ "$rc" -ne 0 ]; then
-            # 失败后立刻用 V=s 单编三个 Rust 包：此时工具链/依赖都已就绪，
+            # 失败后立刻用 V=s 单编可疑包：此时工具链/内核都已就绪，
             # 只需一两分钟就能把那句没有上下文的 "failed to build" 变成真实报错。
             grep -nE "failed to build|Error [0-9]+" /tmp/build.log | tail -n 20
-            for p in airoha-ponctl airoha-pon-daemons; do
+            for p in package/feeds/pon_userspace/airoha-ponctl \
+                     package/feeds/pon_userspace/airoha-pon-daemons \
+                     package/kernel/mt76; do
               echo "########## verbose $p"
-              make -j1 V=s "package/feeds/pon_userspace/$p/compile" > "/tmp/v-$p.log" 2>&1
+              make -j1 V=s "$p/compile" > "/tmp/v-$(basename $p).log" 2>&1
               echo "verbose $p rc=$?"
-              tail -n 120 "/tmp/v-$p.log"
+              tail -n 120 "/tmp/v-$(basename $p).log"
             done
           fi
           exit "$rc"
