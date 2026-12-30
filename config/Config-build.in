@@ -472,4 +472,21 @@ menu "Global build settings"
 		  execute untrusted bytecode and selects the seccomp-variants
 		  of procd
 
+	# Rust 支持：本 base 把 tools/rust + package/libs/libstd-rust 收进主线，
+	# 却漏掉了这两个 Kconfig 符号。符号缺失时 rust-values.mk 的
+	# RUST_PKG_BUILD_DEPENDS / RUST_PKG_DEPENDS 会回落到 feeds 里已不存在的
+	# rust/host，并且 libstd-rust 的 '@USE_RUST_TOOLCHAIN' 让它在 Kconfig 层不可选，
+	# 结果是 Rust 包能编出来但打包缺 libstd-<id>.so、镜像里也装不进运行库。
+	config USE_RUST_TOOLCHAIN
+		bool
+		default y
+
+	config RUST_PREFER_DYNAMIC
+		bool "Link Rust packages against the shared libstd-rust"
+		default y
+		depends on USE_RUST_TOOLCHAIN
+		help
+		  Rust packages link against libstd-<hash>.so shipped by the
+		  libstd-rust package instead of bundling libstd statically.
+
 endmenu
