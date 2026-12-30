@@ -1,0 +1,123 @@
+name: Diag mt76
+run-name: Diag mt76 ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target config name (an7581 / an7583)
+        required: true
+        default: an7581
+        type: string
+      tag:
+        description: Run label
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    name: Diag mt76 ${{ inputs.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    environment: release
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Free build space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo apt-get clean
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler dwarves flex \
+            gawk gettext git g++-multilib gcc-multilib gperf help2man intltool \
+            libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
+            libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev lld llvm ninja-build p7zip-full patch pkgconf \
+            python3 python3-docutils python3-pip python3-ply python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
+            uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
+
+      - name: Cache downloads
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: ponwrt-dl-airoha-${{ hashFiles('feeds.conf.default', 'configs/*.config') }}
+          restore-keys: |
+            ponwrt-dl-airoha-
+
+      - name: Install feeds
+        run: |
+          set -euxo pipefail
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure ${{ inputs.target }}
+        run: |
+          printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' > .config.ci
+          ./scripts/kconfig.pl + + + \
+            "configs/${{ inputs.target }}.config" \
+            configs/release.config .config.ci configs/zk-apps.config > .config
+          make defconfig
+          echo '----- mt76 相关配置 -----'
+          grep -E '^(CONFIG_PACKAGE_airoha-en7581-mt7916-npu-firmware|CONFIG_PACKAGE_kmod-mt76|CONFIG_PACKAGE_kmod-mt76[^=]*|CONFIG_PACKAGE_kmod-mac80211|CONFIG_TARGET_airoha_an7581|CONFIG_TARGET_airoha_an7583)=' .config || true
+
+      - name: Cache compiler output
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ponwrt-ccache-diag-${{ inputs.target }}-${{ github.sha }}
+          restore-keys: |
+            ponwrt-ccache-${{ inputs.target }}-
+
+      - name: Download sources
+        run: |
+          make download -j"$(nproc)" || true
+          echo '----- dl 里的 mt76 -----'
+          ls -l dl/ | grep -i mt76 || echo NO_MT76_IN_DL
+
+      - name: Toolchain only
+        run: make -j"$(nproc)" tools/install toolchain/install
+
+      # 第一次：不先建内核，直接单编 mt76。若报 "No rule to make target .../.config"，
+      # 说明世界构建里 kmod 早于内核配置就绪就开跑，属构建顺序问题。
+      - name: Probe mt76 without kernel
+        run: |
+          set +e
+          make -j1 V=s package/kernel/mt76/compile > /tmp/mt76-nokernel.log 2>&1
+          echo "== rc=$? =="
+          grep -nE "No rule to make target|Error [0-9]+|not available|missing|\.config" /tmp/mt76-nokernel.log | tail -n 20
+          echo '----- tail -----'
+          tail -n 60 /tmp/mt76-nokernel.log
+
+      # 第二次：先把内核与 target 编译出来（生成 linux-6.18.67/.config、staging 头文件），
+      # 再 V=s 单编 mt76，拿真实报错。
+      - name: Build kernel
+        run: |
+          set +e
+          make -j"$(nproc)" package/kernel/linux/compile > /tmp/kernel.log 2>&1
+          echo "== kernel rc=$? =="
+          tail -n 40 /tmp/kernel.log
+          ls -l build_dir/target-*/linux-*/linux-*/.config 2>/dev/null || echo NO_KERNEL_CONFIG
+
+      - name: Compile mt76 verbosely
+        run: |
+          set +e
+          make -j1 V=s package/kernel/mt76/compile > /tmp/mt76.log 2>&1
+          echo "== mt76 rc=$? =="
+          grep -nE "No rule to make target|Error [0-9]+|error:|not available|missing|warning: .*not found" /tmp/mt76.log | tail -n 30
+          echo '----- tail 150 -----'
+          tail -n 150 /tmp/mt76.log
+          echo '----- build_dir 里的 mt76 -----'
+          ls -ld build_dir/target-*/mt76-* 2>/dev/null || true
+          ls -l build_dir/target-*/mt76-*/ 2>/dev/null | head -20 || true
