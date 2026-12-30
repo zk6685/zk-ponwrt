@@ -164,6 +164,9 @@ jobs:
       - name: Probe Rust packages (verbose, non-fatal)
         run: |
           set -x
+          # 探针必须先有 host 工具（staging_dir/host/bin/sed 等），否则单包 compile 会在
+          # "sed: No such file or directory / Error 127" 处假失败，掩盖真实的编译报错。
+          make -j"$(nproc)" tools/install 2>&1 | tail -n 20 || true
           ls -l staging_dir/host/bin/ 2>/dev/null | grep -E 'rustc|cargo' || echo "NO host rustc/cargo in staging_dir/host/bin"
           staging_dir/host/bin/rustc --version --verbose 2>&1 | head -5 || true
           staging_dir/host/bin/cargo --version 2>&1 || true
