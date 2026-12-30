@@ -126,9 +126,10 @@ jobs:
 
       - name: Configure AN7581 targets
         run: |
-          ./scripts/kconfig.pl + \
+          # 顺序：an7581.config -> release.config -> zk-apps.config（最后覆盖，确保定制生效）
+          ./scripts/kconfig.pl + + \
             configs/an7581.config \
-            configs/release.config > .config
+            configs/release.config configs/zk-apps.config > .config
           sed -i '/^CONFIG_KERNEL_DEBUG_INFO_REDUCED=/d' .config
           printf 'CONFIG_KERNEL_DEBUG_INFO=y\n# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set\nCONFIG_KERNEL_DEBUG_INFO_BTF=y\nCONFIG_KERNEL_DEBUG_INFO_BTF_MODULES=y\nCONFIG_KERNEL_MODULE_ALLOW_BTF_MISMATCH=y\nCONFIG_KERNEL_KPROBES=y\nCONFIG_KERNEL_BPF_EVENTS=y\n' >> .config
           if [ "${{ github.event.inputs.cache_mode || '使用缓存' }}" != "不使用缓存" ]; then

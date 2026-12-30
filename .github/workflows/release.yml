@@ -84,10 +84,14 @@ jobs:
       - name: Configure ${{ matrix.target }}
         run: |
           printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' > .config.ci
-          ./scripts/kconfig.pl + + \
+          # 注意：kconfig.pl 的 + 是二元操作符，N 个文件需要 N-1 个 +，靠后的文件覆盖靠前的
+          # 顺序：target.config -> release.config -> .config.ci -> zk-apps.config（最后覆盖）
+          ./scripts/kconfig.pl + + + \
             "configs/${{ matrix.target }}.config" \
-            configs/release.config .config.ci > .config
+            configs/release.config .config.ci configs/zk-apps.config > .config
           make defconfig
+          echo '----- 生效的 dae / 插件关键配置 -----'
+          grep -E '^(CONFIG_DEVEL=|CONFIG_KERNEL_DEBUG_INFO|# CONFIG_KERNEL_DEBUG_INFO_REDUCED|CONFIG_KERNEL_CGROUP|CONFIG_KERNEL_BPF_EVENTS|CONFIG_KERNEL_KPROBES|CONFIG_BPF_TOOLCHAIN_HOST|CONFIG_KERNEL_XDP_SOCKETS|CONFIG_PACKAGE_kmod-xdp-sockets-diag|CONFIG_PACKAGE_honk|CONFIG_PACKAGE_luci-app-honk|CONFIG_PACKAGE_tailscale|CONFIG_PACKAGE_luci-app-tailscale-community|CONFIG_PACKAGE_quickfile|CONFIG_PACKAGE_luci-app-quickfile)' .config || true
 
       - name: Cache compiler output
         uses: actions/cache@v4
@@ -105,8 +109,18 @@ jobs:
 
       - name: Pack ${{ matrix.target }}
         run: |
+          # 产物命名规则：zk-ponwrt-<原文件名去掉 openwrt-> -<YYYYMMDD-HH.MM.SS>.<扩展名>
+          TS=$(date +'%Y%m%d-%H.%M.%S')
+          D="bin/targets/airoha/${{ matrix.target }}"
+          for f in "$D"/*.itb "$D"/*.bin; do
+            [ -e "$f" ] || continue
+            b=$(basename "$f"); e="${b##*.}"; n="${b%.*}"
+            n="${n#openwrt-}"
+            mv "$f" "$D/zk-ponwrt-${n}-${TS}.${e}"
+            echo "renamed -> zk-ponwrt-${n}-${TS}.${e}"
+          done
           mkdir release
-          tar --zstd -cf "release/ponwrt-${{ matrix.target }}.tar.zst" \
+          tar --zstd -cf "release/zk-ponwrt-${{ matrix.target }}-${TS}.tar.zst" \
             -C bin/targets/airoha "${{ matrix.target }}"
 
       - name: Upload ${{ matrix.target }}
