@@ -1,0 +1,178 @@
+name: Diag Rust packages
+run-name: Diag Rust ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target config name (an7581 / an7583)
+        required: true
+        default: an7581
+        type: string
+      tag:
+        description: Run label
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    name: Diag ${{ inputs.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment: release
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Free build space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo apt-get clean
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler dwarves flex \
+            gawk gettext git g++-multilib gcc-multilib gperf help2man intltool \
+            libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
+            libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev lld llvm ninja-build p7zip-full patch pkgconf \
+            python3 python3-docutils python3-pip python3-ply python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
+            uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
+
+      - name: Cache downloads
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: ponwrt-dl-airoha-${{ hashFiles('feeds.conf.default', 'configs/*.config') }}
+          restore-keys: |
+            ponwrt-dl-airoha-
+
+      - name: Install feeds
+        run: |
+          set -euxo pipefail
+          ./scripts/feeds update -a
+          # 本仓库主线已把 Rust 支持收进 include/rust-package.mk（feeds 里的 lang/rust 已移除），
+          # 但 pon_userspace 的两个 Rust 包仍写死老路径并声明 rust/host，需就地修正：
+          #   1) include 改指 $(TOPDIR)/include/rust-package.mk
+          #   2) 删掉 PKG_BUILD_DEPENDS:=rust/host（rust-package.mk 会按 libstd-rust 自动补依赖）
+          for m in feeds/pon_userspace/airoha-ponctl/Makefile \
+                   feeds/pon_userspace/airoha-pon-daemons/Makefile; do
+            [ -f "$m" ] || continue
+            sed -i 's#\$(TOPDIR)/feeds/packages/lang/rust/rust-package.mk#$(TOPDIR)/include/rust-package.mk#' "$m"
+            sed -i '/^PKG_BUILD_DEPENDS:=rust\/host$/d' "$m"
+            # 本 base 的 Kconfig 没有 USE_RUST_TOOLCHAIN 选项，make 层看不到它时
+            # rust-values.mk 会把依赖判定成 feeds 里已不存在的 rust/host，所以在包内显式置位，
+            # 走 tools/rust + libstd-rust（sysroot）这条路
+            sed -i '/^include \$(TOPDIR)\/rules.mk$/a CONFIG_USE_RUST_TOOLCHAIN:=y' "$m"
+            grep -nE 'rust-package.mk|PKG_BUILD_DEPENDS' "$m" || true
+          done
+          # airoha-pon-daemons 依赖 aes/cmac 两个 crate，源码未带 vendor 目录，允许 cargo 在线拉取
+          sed -i '$a CARGO_PKG_ARGS:=' feeds/pon_userspace/airoha-pon-daemons/Makefile
+          ./scripts/feeds install -a
+
+      - name: Vendor relay packages
+        run: |
+          set -euxo pipefail
+          # 中继 AP 模式：luci-app-router-tool 取自 VIKINGYFY/immortalwrt（默认分支 owrt）
+          # 该包自带 patches/001..005 五个针对 LuCI 25.12 的补丁，随包内 Build/Patch 自动应用
+          rm -rf /tmp/vk package/luci-app-router-tool
+          git clone --depth 1 --filter=blob:none --sparse -b owrt \
+            https://github.com/VIKINGYFY/immortalwrt.git /tmp/vk
+          git -C /tmp/vk sparse-checkout set package/viking/luci-app-router-tool
+          cp -a /tmp/vk/package/viking/luci-app-router-tool package/luci-app-router-tool
+          # iStore 软件商店：istoreos/istore（main），luci-app-store 已内建 USE_APK 适配
+          rm -rf /tmp/ist package/istore
+          git clone --depth 1 --filter=blob:none --sparse -b main \
+            https://github.com/istoreos/istore.git /tmp/ist
+          git -C /tmp/ist sparse-checkout set \
+            luci/luci-app-store luci/luci-lib-taskd luci/luci-lib-xterm luci/taskd
+          mkdir -p package/istore
+          cp -a /tmp/ist/luci/luci-app-store /tmp/ist/luci/luci-lib-taskd \
+            /tmp/ist/luci/luci-lib-xterm /tmp/ist/luci/taskd package/istore/
+          # feeds 里若已有同名包先删掉，避免重复定义
+          rm -rf feeds/luci/applications/luci-app-router-tool feeds/luci/applications/luci-app-store \
+                 feeds/luci/applications/luci-lib-taskd feeds/luci/applications/luci-lib-xterm \
+                 feeds/packages/utils/taskd
+          ls -l package/luci-app-router-tool package/luci-app-router-tool/patches package/istore
+
+      - name: Load repository signing key
+        env:
+          PONWRT_APK_PRIVATE_KEY: ${{ secrets.PONWRT_APK_PRIVATE_KEY }}
+        run: |
+          if [ -n "$PONWRT_APK_PRIVATE_KEY" ]; then
+            umask 077
+            printf '%s\n' "$PONWRT_APK_PRIVATE_KEY" > private-key.pem
+            openssl ec -in private-key.pem -pubout -out public-key.pem
+          fi
+
+      - name: Configure ${{ inputs.target }}
+        run: |
+          printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' > .config.ci
+          # 注意：kconfig.pl 的 + 是二元操作符，N 个文件需要 N-1 个 +，靠后的文件覆盖靠前的
+          # 顺序：target.config -> release.config -> .config.ci -> zk-apps.config（最后覆盖）
+          ./scripts/kconfig.pl + + + \
+            "configs/${{ inputs.target }}.config" \
+            configs/release.config .config.ci configs/zk-apps.config > .config
+          make defconfig
+          echo '----- 生效的 dae / 插件关键配置 -----'
+          grep -E '^(CONFIG_DEVEL=|CONFIG_KERNEL_DEBUG_INFO|# CONFIG_KERNEL_DEBUG_INFO_REDUCED|CONFIG_KERNEL_CGROUP|CONFIG_KERNEL_BPF_EVENTS|CONFIG_KERNEL_KPROBES|CONFIG_BPF_TOOLCHAIN_HOST|CONFIG_KERNEL_XDP_SOCKETS|CONFIG_PACKAGE_kmod-xdp-sockets-diag|CONFIG_PACKAGE_honk|CONFIG_PACKAGE_luci-app-honk|CONFIG_PACKAGE_tailscale|CONFIG_PACKAGE_luci-app-tailscale-community|CONFIG_PACKAGE_quickfile|CONFIG_PACKAGE_luci-app-quickfile|CONFIG_PACKAGE_luci-app-router-tool|CONFIG_PACKAGE_luci-app-store|CONFIG_PACKAGE_luci-lib-taskd|CONFIG_PACKAGE_luci-lib-xterm|CONFIG_PACKAGE_taskd)' .config || true
+
+      - name: Cache compiler output
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ponwrt-ccache-${{ inputs.target }}-${{ github.sha }}
+          restore-keys: |
+            ponwrt-ccache-${{ inputs.target }}-
+
+      - name: Download sources
+        run: make download -j"$(nproc)"
+
+
+      # 只装工具链，然后单编 pon 的 Rust 包，V=s 拿真实报错
+      - name: Toolchain only
+        run: make -j"$(nproc)" tools/install toolchain/install
+
+      - name: Rust environment probe
+        run: |
+          set +e
+          echo "== staging_dir/host/bin 里的 rust 相关 =="
+          ls -l staging_dir/host/bin/ 2>/dev/null | grep -E 'rustc|cargo' || echo "NO_RUSTC_IN_STAGING_HOST_BIN"
+          echo "== host rustc 版本 =="
+          staging_dir/host/bin/rustc --version --verbose 2>&1 | head -5 || echo "NO_RUSTC_EXECUTABLE"
+          echo "== target sysroot（libstd-rust 产物）=="
+          ls -ld staging_dir/usr/lib/rust/* 2>/dev/null || echo "NO_TARGET_RUST_SYSROOT"
+          echo "== tools/rust 是否被构建 =="
+          ls -ld build_dir/host*/rust-* 2>/dev/null || echo "NO_TOOLS_RUST_BUILD_DIR"
+          echo "== staging cargo home =="
+          ls -ld staging_dir/hostpkg/cargo 2>/dev/null || echo "NO_CARGO_HOME"
+
+      - name: Compile airoha-ponctl verbosely
+        run: |
+          set +e
+          make -j1 V=s package/feeds/pon_userspace/airoha-ponctl/compile > /tmp/ponctl.log 2>&1
+          echo "== rc=$? =="
+          tail -n 250 /tmp/ponctl.log
+
+      - name: Compile airoha-pon-daemons verbosely
+        run: |
+          set +e
+          make -j1 V=s package/feeds/pon_userspace/airoha-pon-daemons/compile > /tmp/pond.log 2>&1
+          echo "== rc=$? =="
+          tail -n 250 /tmp/pond.log
+
+      - name: Compile quickfile verbosely
+        run: |
+          set +e
+          make -j1 V=s package/quickfile/compile > /tmp/qf.log 2>&1
+          echo "== rc=$? =="
+          tail -n 250 /tmp/qf.log
