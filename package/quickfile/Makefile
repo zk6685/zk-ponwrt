@@ -37,7 +37,7 @@ define Package/quickfile
 	CATEGORY:=Network
 	SUBMENU:=Web Servers/Proxies
 	TITLE:=Quick File Manager
-	DEPENDS:=$(RUST_ARCH_DEPENDS) +liblzma
+	DEPENDS:=$(RUST_ARCH_DEPENDS) +liblzma +libstd-rust
 	URL:=https://git.cooluc.com/sbwml/quickfile
 endef
 
