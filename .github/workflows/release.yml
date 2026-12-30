@@ -81,10 +81,20 @@ jobs:
             https://github.com/VIKINGYFY/immortalwrt.git /tmp/vk
           git -C /tmp/vk sparse-checkout set package/viking/luci-app-router-tool
           cp -a /tmp/vk/package/viking/luci-app-router-tool package/luci-app-router-tool
+          # iStore 软件商店：istoreos/istore（main），luci-app-store 已内建 USE_APK 适配
+          rm -rf /tmp/ist package/istore
+          git clone --depth 1 --filter=blob:none --sparse -b main \
+            https://github.com/istoreos/istore.git /tmp/ist
+          git -C /tmp/ist sparse-checkout set \
+            luci/luci-app-store luci/luci-lib-taskd luci/luci-lib-xterm luci/taskd
+          mkdir -p package/istore
+          cp -a /tmp/ist/luci/luci-app-store /tmp/ist/luci/luci-lib-taskd \
+            /tmp/ist/luci/luci-lib-xterm /tmp/ist/luci/taskd package/istore/
           # feeds 里若已有同名包先删掉，避免重复定义
-          rm -rf feeds/luci/applications/luci-app-router-tool
-          ls -l package/luci-app-router-tool
-          ls -l package/luci-app-router-tool/patches
+          rm -rf feeds/luci/applications/luci-app-router-tool feeds/luci/applications/luci-app-store \
+                 feeds/luci/applications/luci-lib-taskd feeds/luci/applications/luci-lib-xterm \
+                 feeds/packages/utils/taskd
+          ls -l package/luci-app-router-tool package/luci-app-router-tool/patches package/istore
 
       - name: Load repository signing key
         env:
@@ -106,7 +116,7 @@ jobs:
             configs/release.config .config.ci configs/zk-apps.config > .config
           make defconfig
           echo '----- 生效的 dae / 插件关键配置 -----'
-          grep -E '^(CONFIG_DEVEL=|CONFIG_KERNEL_DEBUG_INFO|# CONFIG_KERNEL_DEBUG_INFO_REDUCED|CONFIG_KERNEL_CGROUP|CONFIG_KERNEL_BPF_EVENTS|CONFIG_KERNEL_KPROBES|CONFIG_BPF_TOOLCHAIN_HOST|CONFIG_KERNEL_XDP_SOCKETS|CONFIG_PACKAGE_kmod-xdp-sockets-diag|CONFIG_PACKAGE_honk|CONFIG_PACKAGE_luci-app-honk|CONFIG_PACKAGE_tailscale|CONFIG_PACKAGE_luci-app-tailscale-community|CONFIG_PACKAGE_quickfile|CONFIG_PACKAGE_luci-app-quickfile|CONFIG_PACKAGE_luci-app-router-tool)' .config || true
+          grep -E '^(CONFIG_DEVEL=|CONFIG_KERNEL_DEBUG_INFO|# CONFIG_KERNEL_DEBUG_INFO_REDUCED|CONFIG_KERNEL_CGROUP|CONFIG_KERNEL_BPF_EVENTS|CONFIG_KERNEL_KPROBES|CONFIG_BPF_TOOLCHAIN_HOST|CONFIG_KERNEL_XDP_SOCKETS|CONFIG_PACKAGE_kmod-xdp-sockets-diag|CONFIG_PACKAGE_honk|CONFIG_PACKAGE_luci-app-honk|CONFIG_PACKAGE_tailscale|CONFIG_PACKAGE_luci-app-tailscale-community|CONFIG_PACKAGE_quickfile|CONFIG_PACKAGE_luci-app-quickfile|CONFIG_PACKAGE_luci-app-router-tool|CONFIG_PACKAGE_luci-app-store|CONFIG_PACKAGE_luci-lib-taskd|CONFIG_PACKAGE_luci-lib-xterm|CONFIG_PACKAGE_taskd)' .config || true
 
       - name: Cache compiler output
         uses: actions/cache@v4
