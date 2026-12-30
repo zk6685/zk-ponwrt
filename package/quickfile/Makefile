@@ -26,7 +26,7 @@ include $(TOPDIR)/include/rust-package.mk
 # 上游源码包未内置 crates vendor 目录，允许 cargo 在构建时在线拉取依赖（CI 具备外网）
 RUST_PKG_LOCKED:=0
 CARGO_PKG_ARGS:=
-PKG_BUILD_DEPENDS+=rust/host
+# 不再声明 rust/host：本仓库 Rust 走 tools/rust + include/rust-package.mk（依赖由 RUST_PKG_BUILD_DEPENDS 自动补 libstd-rust）
 
 define Package/quickfile
 	SECTION:=net
