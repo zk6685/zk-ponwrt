@@ -168,7 +168,10 @@ jobs:
           # 刷完机却没有」。这里必须显式断言，避免再发出一个缺包固件。
           # 本次踩到：luci-app-quickfile / luci-app-store 因 luci-lua-runtime、libuci-lua 为 n 被丢弃。
           miss=0
-          for s in CONFIG_PACKAGE_quickfile CONFIG_PACKAGE_luci-app-quickfile \
+          # 注意：luci-app-quickfile 在本 base 的包扫描里拿不到 Kconfig 符号（tmp/.config-package.in
+          # 里没有 PACKAGE_luci-app-quickfile），所以它的界面改成 files/ 覆盖层内置，
+          # 这里只校验本体 quickfile，界面文件单独断言。
+          for s in CONFIG_PACKAGE_quickfile \
                    CONFIG_PACKAGE_luci-app-store CONFIG_PACKAGE_luci-app-router-tool \
                    CONFIG_PACKAGE_luci-lib-taskd CONFIG_PACKAGE_luci-lib-xterm CONFIG_PACKAGE_taskd \
                    CONFIG_PACKAGE_luci-lua-runtime CONFIG_PACKAGE_libstd-rust \
@@ -183,6 +186,10 @@ jobs:
               echo "MISSING: $s（.config 里不是 =m）"
               miss=$((miss+1))
             fi
+          done
+          for f in files/www/luci-static/resources/view/system/quickfile.js \
+                   files/usr/share/luci/menu.d/luci-app-quickfile.json; do
+            [ -s "$f" ] || { echo "MISSING overlay: $f"; miss=$((miss+1)); }
           done
           if [ "$miss" -ne 0 ]; then
             echo "===== 上面这些符号没有按预期生效，说明它们的某个依赖在 Kconfig 里是 n ====="
