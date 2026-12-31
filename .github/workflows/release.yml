@@ -247,14 +247,14 @@ jobs:
 
       - name: Pack ${{ matrix.target }}
         run: |
-          # 产物命名规则：zk-ponwrt-<原文件名去掉 openwrt-> -<YYYYMMDD-HH.MM.SS>.<扩展名>
+          # 产物命名规则：zk-ponwrt-<原文件名去掉 openwrt-/ponwrt-> -<YYYYMMDD-HH.MM.SS>.<扩展名>
           TS=$(date +'%Y%m%d-%H.%M.%S')
           D="bin/targets/airoha/${{ matrix.target }}"
           mkdir -p release
           for f in "$D"/*.itb "$D"/*.bin; do
             [ -e "$f" ] || continue
             b=$(basename "$f"); e="${b##*.}"; n="${b%.*}"
-            n="${n#openwrt-}"
+            n="${n#openwrt-}"; n="${n#ponwrt-}"; n="${n#zk-ponwrt-}"
             cp "$f" "release/zk-ponwrt-${n}-${TS}.${e}"
             echo "firmware -> zk-ponwrt-${n}-${TS}.${e}"
           done
