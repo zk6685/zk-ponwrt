@@ -47,7 +47,7 @@ jobs:
           rm -rf feeds/luci/applications/luci-app-router-tool feeds/luci/applications/luci-app-store \
                  feeds/luci/applications/luci-lib-taskd feeds/luci/applications/luci-lib-xterm \
                  feeds/packages/utils/taskd
-          ls -l package/luci-app-quickfile package/istore
+          ls -l package/quickfile/luci-app-quickfile package/istore
 
       - name: kconfig.pl 合并后 / defconfig 后的差异
         run: |
@@ -81,7 +81,7 @@ jobs:
           fi
 
           echo '===== E) 两个 LuCI 包的 DUMP 直接输出 ====='
-          for d in package/luci-app-quickfile package/istore/luci-app-store; do
+          for d in package/quickfile/luci-app-quickfile package/istore/luci-app-store; do
             echo "----- $d"
             make -C "$d" DUMP=1 2>&1 | grep -E '^(Package|Depends|Version|Section|Title|LUCI|\w+):' | head -25 || echo "DUMP FAILED"
             make -C "$d" DUMP=1 2>&1 | grep -iE 'error|warning|cannot|no such' | head -10 || true
@@ -93,7 +93,7 @@ jobs:
           echo '===== H) tmp 里搜 quickfile 全文 ====='
           grep -n "quickfile" tmp/.config-package.in 2>/dev/null | head -20 || echo 'tmp 里完全没有 quickfile 字样'
           echo '===== I) 手工按 topdir 扫这个包 ====='
-          make -f package/luci-app-quickfile/Makefile DUMP=1 TOPDIR="$PWD" 2>&1 | head -25 || true
+          make -f package/quickfile/luci-app-quickfile/Makefile DUMP=1 TOPDIR="$PWD" 2>&1 | head -25 || true
           echo '===== J) 对照 honk ====='
           make -f package/luci-app-honk/Makefile DUMP=1 TOPDIR="$PWD" 2>&1 | grep -E '^(Package|Depends):' | head -6 || true
           echo done
