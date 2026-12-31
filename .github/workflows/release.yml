@@ -395,4 +395,35 @@ jobs:
           if [ "$PRERELEASE" = true ]; then
             args+=(--prerelease)
           fi
-          gh release create "${args[@]}"
+          NOTES="DAEPON 固件（airoha an7581 + an7583，独立镜像格式，hostname DAEPON，build by zk6685）
+
+          内置：dae/daed 所需的 DEVEL、DEBUG_INFO(BTF/BTF_MODULES)、CGROUPS、CGROUP_BPF、BPF_EVENTS、BPF_TOOLCHAIN_HOST、XDP_SOCKETS、kmod-xdp-sockets-diag 全量开启；kmod-sched-core/sched-bpf/veth 已内置。
+
+          不预装（改为自行安装）：honk、tailscale 本体与对应 LuCI/中文包已编成 apk，随 packages 包提供。
+
+          新增：中继 AP 模式 luci-app-router-tool（含 LuCI 25.12 补丁）、quickfile 文件管理器（luci-app-quickfile + 中文）。"
+
+          # 1) 建 release（不带文件，已存在则复用）
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $RELEASE_TAG already exists, reuse"
+          else
+            pre=()
+            if [ "$PRERELEASE" = true ]; then pre+=(--prerelease); fi
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "PonWrt DAEPON $RELEASE_TAG" --notes "$NOTES" "${pre[@]}"
+          fi
+
+          # 2) 逐个文件上传，408/网络抖动最多重试 5 次（大 itb 上传易超时）
+          rc=0
+          for f in release/*; do
+            ok=0
+            for i in 1 2 3 4 5; do
+              if gh release upload "$RELEASE_TAG" "$f" --repo "$GITHUB_REPOSITORY" --clobber; then
+                ok=1; break
+              fi
+              echo "::warning::upload failed ($i/5): $f"
+              sleep 20
+            done
+            if [ "$ok" != 1 ]; then echo "::error::upload failed after 5 tries: $f"; rc=1; fi
+          done
+          exit "$rc"
