@@ -244,6 +244,22 @@ jobs:
           echo "world rc=$rc"
           if [ "$rc" -ne 0 ]; then
             grep -nE "failed to build|Error [0-9]+" /tmp/build.log | tail -n 20
+            echo '########## 诊断：磁盘 / 内存 / OOM'
+            df -h / 2>/dev/null || true
+            free -h
+            sudo dmesg 2>/dev/null | grep -iE "oom|killed process|out of memory|no space" | tail -n 20 || true
+            echo '########## 诊断：logs 目录结构'
+            find logs -maxdepth 3 -type d 2>/dev/null | head -n 40
+            echo '########## 诊断：target/linux 安装日志（真报错在这里）'
+            for f in $(find logs/target -type f -name '*.txt' 2>/dev/null); do
+              echo "== $f ($(wc -c < "$f") bytes)"
+              tail -n 100 "$f"
+            done
+            echo '########## 诊断：其他非空日志（末 30 行）'
+            for f in $(find logs -type f -name '*.txt' -size +0c 2>/dev/null | head -n 20); do
+              echo "== $f"
+              tail -n 30 "$f"
+            done
             # OpenWrt 把每个包的编译输出重定向到 logs/<路径>/compile.txt，
             # runner 日志里只剩一句没有上下文的 "ERROR: xxx failed to build"（mt76 就是 0.3 秒那种）。
             # 这里把可疑包的 compile.txt 打出来，才拿得到真实报错。
@@ -269,6 +285,12 @@ jobs:
               echo "verbose $p rc=$?"
               tail -n 120 "/tmp/v-$(basename $p).log"
             done
+          fi
+          if grep -q 'target/linux failed to build' /tmp/build.log; then
+            echo '########## 复跑 target/install（拿 target/linux 的真报错）'
+            make -j1 V=s target/install > /tmp/v-target.log 2>&1
+            echo "target/install rc=$?"
+            tail -n 200 /tmp/v-target.log
           fi
           exit "$rc"
 
