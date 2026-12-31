@@ -1,0 +1,87 @@
+name: Diag LuCI packages in .config
+run-name: diag-config ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: diag tag
+        required: false
+        default: diag-config-1
+        type: string
+      target:
+        description: target
+        required: false
+        default: an7581
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    name: Config diag ${{ inputs.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Feeds + vendor packages
+        run: |
+          set -euxo pipefail
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+          rm -rf /tmp/vk package/luci-app-router-tool
+          git clone --depth 1 --filter=blob:none --sparse -b owrt \
+            https://github.com/VIKINGYFY/immortalwrt.git /tmp/vk
+          git -C /tmp/vk sparse-checkout set package/viking/luci-app-router-tool
+          cp -a /tmp/vk/package/viking/luci-app-router-tool package/luci-app-router-tool
+          rm -rf /tmp/ist package/istore
+          git clone --depth 1 --filter=blob:none --sparse -b main \
+            https://github.com/istoreos/istore.git /tmp/ist
+          git -C /tmp/ist sparse-checkout set \
+            luci/luci-app-store luci/luci-lib-taskd luci/luci-lib-xterm luci/taskd
+          mkdir -p package/istore
+          cp -a /tmp/ist/luci/luci-app-store /tmp/ist/luci/luci-lib-taskd \
+            /tmp/ist/luci/luci-lib-xterm /tmp/ist/luci/taskd package/istore/
+          rm -rf feeds/luci/applications/luci-app-router-tool feeds/luci/applications/luci-app-store \
+                 feeds/luci/applications/luci-lib-taskd feeds/luci/applications/luci-lib-xterm \
+                 feeds/packages/utils/taskd
+          ls -l package/luci-app-quickfile package/istore
+
+      - name: kconfig.pl 合并后 / defconfig 后的差异
+        run: |
+          set -x
+          printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' > .config.ci
+          ./scripts/kconfig.pl + + + \
+            "configs/${{ inputs.target }}.config" \
+            configs/release.config .config.ci configs/zk-apps.config > .config
+          echo '===== A) kconfig.pl 输出（defconfig 之前）====='
+          grep -nE 'PACKAGE_(luci-app-quickfile|luci-app-store|quickfile|luci-lua-runtime|luci-lib-taskd|luci-lib-xterm|taskd|mount-utils|libuci-lua|luci-app-router-tool)' .config || true
+
+          make defconfig 2>&1 | tail -n 40
+
+          echo '===== B) defconfig 之后 ====='
+          grep -nE 'PACKAGE_(luci-app-quickfile|luci-app-store|quickfile|luci-lua-runtime|luci-lib-taskd|luci-lib-xterm|taskd|mount-utils|libuci-lua|luci-app-router-tool)' .config || true
+
+          echo '===== C) tmp/.config-package.in 里 symbol 是否存在 ====='
+          for s in PACKAGE_luci-app-quickfile PACKAGE_luci-app-store PACKAGE_luci-lua-runtime PACKAGE_mount-utils PACKAGE_libuci-lua PACKAGE_quickfile PACKAGE_luci-app-router-tool; do
+            printf '%s : ' "$s"
+            grep -c "^config $s$" tmp/.config-package.in || true
+          done
+
+          echo '===== D) 两个包的 Kconfig 定义块 ====='
+          for s in PACKAGE_luci-app-quickfile PACKAGE_luci-app-store; do
+            echo "----- $s"
+            grep -A8 "^config $s$" tmp/.config-package.in || echo 'NOT DEFINED'
+          done
+
+          echo '===== E) 包 metadata 里的 DEPENDS ====='
+          grep -nE "luci-app-quickfile|luci-app-store" tmp/run/*.json 2>/dev/null | head -5 || true
+          for d in package/luci-app-quickfile package/istore/luci-app-store; do
+            echo "----- $d"
+            [ -f "$d/Makefile" ] && make -C "$d" DUMP=1 2>/dev/null | grep -E '^(Package|Depends|Provides|Version|Section):' | head -20 || echo MISSING
+          done
+          echo '===== F) luci-lua-runtime 提供者 ====='
+          ls -d feeds/luci/luci-lua-runtime package/feeds/luci/luci-lua-runtime 2>/dev/null || echo 'no luci-lua-runtime in feeds'
+          echo done
