@@ -127,6 +127,29 @@ jobs:
             https://github.com/VIKINGYFY/immortalwrt.git /tmp/vk
           git -C /tmp/vk sparse-checkout set package/viking/luci-app-router-tool
           cp -a /tmp/vk/package/viking/luci-app-router-tool package/luci-app-router-tool
+          # 实测报错（HG5585F-CT 真机）：无线页面整页 500
+          #   Runtime error: No module named 'wifi.channels' could be found
+          #   In invalid_wireless_plan(), /usr/share/ucode/luci/controller/admin/router_tool.uc:217
+          # 原因：Airoha 这类 vendor wifi 目标 wifi-scripts 不全，镜像里只有
+          #   /usr/share/ucode/wifi/{utils,ap,iface,hostapd,netifd,supplicant,txq,validate}.uc，没有 channels.uc，
+          # 而 router-tool 用它做 ACS 信道规划校验。缺了这项就跳过该校验，其余功能保留。
+          python3 - <<'PYR'
+          import sys
+          from pathlib import Path
+          p = Path('package/luci-app-router-tool/root/usr/share/ucode/luci/controller/admin/router_tool.uc')
+          src = p.read_text()
+          old = "\tif (!length(pending) || !stat('/usr/share/schema/wireless.wifi-device.json'))\n\t\treturn;"
+          new = ("\tif (!length(pending) || !stat('/usr/share/schema/wireless.wifi-device.json'))\n"
+                 "\t\treturn;\n"
+                 "\t// vendor wifi 目标没有 wifi.channels 模块，跳过 ACS 信道规划校验\n"
+                 "\tif (!stat('/usr/share/ucode/wifi/channels.uc') && !stat('/usr/lib/ucode/wifi/channels.uc'))\n"
+                 "\t\treturn;")
+          if old not in src:
+              sys.exit('router_tool.uc 结构变了，补丁锚点没找到')
+          p.write_text(src.replace(old, new, 1))
+          print('patched router_tool.uc')
+          PYR
+          grep -n -A4 "wifi.channels" package/luci-app-router-tool/root/usr/share/ucode/luci/controller/admin/router_tool.uc
           # iStore 软件商店：istoreos/istore（main），luci-app-store 已内建 USE_APK 适配
           rm -rf /tmp/ist package/istore
           git clone --depth 1 --filter=blob:none --sparse -b main \
