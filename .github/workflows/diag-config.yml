@@ -90,4 +90,10 @@ jobs:
           find . -path ./build_dir -prune -o -name 'luci-app-quickfile' -print 2>/dev/null | head
           echo '===== G) xz / tar 相关 ====='
           grep -nE 'PACKAGE_(TAR_XZ|xz-utils|tar)' .config | head -5
+          echo '===== H) tmp 里搜 quickfile 全文 ====='
+          grep -n "quickfile" tmp/.config-package.in 2>/dev/null | head -20 || echo 'tmp 里完全没有 quickfile 字样'
+          echo '===== I) 手工按 topdir 扫这个包 ====='
+          make -f package/luci-app-quickfile/Makefile DUMP=1 TOPDIR="$PWD" 2>&1 | head -25 || true
+          echo '===== J) 对照 honk ====='
+          make -f package/luci-app-honk/Makefile DUMP=1 TOPDIR="$PWD" 2>&1 | grep -E '^(Package|Depends):' | head -6 || true
           echo done
