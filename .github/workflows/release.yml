@@ -162,7 +162,34 @@ jobs:
             configs/release.config .config.ci configs/zk-apps.config > .config
           make defconfig
           echo '----- 生效的 dae / 插件关键配置 -----'
-          grep -E '^(CONFIG_DEVEL=|CONFIG_KERNEL_DEBUG_INFO|# CONFIG_KERNEL_DEBUG_INFO_REDUCED|CONFIG_KERNEL_CGROUP|CONFIG_KERNEL_BPF_EVENTS|CONFIG_KERNEL_KPROBES|CONFIG_BPF_TOOLCHAIN_HOST|CONFIG_KERNEL_XDP_SOCKETS|CONFIG_PACKAGE_kmod-xdp-sockets-diag|CONFIG_PACKAGE_honk|CONFIG_PACKAGE_luci-app-honk|CONFIG_PACKAGE_tailscale|CONFIG_PACKAGE_luci-app-tailscale-community|CONFIG_PACKAGE_quickfile|CONFIG_PACKAGE_luci-app-quickfile|CONFIG_PACKAGE_luci-app-router-tool|CONFIG_PACKAGE_luci-app-store|CONFIG_PACKAGE_luci-lib-taskd|CONFIG_PACKAGE_luci-lib-xterm|CONFIG_PACKAGE_taskd)' .config || true
+          grep -E '^(CONFIG_DEVEL=|CONFIG_KERNEL_DEBUG_INFO|# CONFIG_KERNEL_DEBUG_INFO_REDUCED|CONFIG_KERNEL_CGROUP|CONFIG_KERNEL_BPF_EVENTS|CONFIG_KERNEL_KPROBES|CONFIG_BPF_TOOLCHAIN_HOST|CONFIG_KERNEL_XDP_SOCKETS|CONFIG_PACKAGE_kmod-xdp-sockets-diag|CONFIG_PACKAGE_honk|CONFIG_PACKAGE_luci-app-honk|CONFIG_PACKAGE_tailscale|CONFIG_PACKAGE_luci-app-tailscale-community|CONFIG_PACKAGE_quickfile|CONFIG_PACKAGE_luci-app-quickfile|CONFIG_PACKAGE_luci-app-router-tool|CONFIG_PACKAGE_luci-app-store|CONFIG_PACKAGE_luci-lib-taskd|CONFIG_PACKAGE_luci-lib-xterm|CONFIG_PACKAGE_taskd|CONFIG_PACKAGE_luci-lua-runtime|CONFIG_PACKAGE_libuci-lua)' .config || true
+          # 硬校验：OpenWrt 的包依赖是 Kconfig "depends on"，任一依赖为 n 时
+          # make defconfig 会把这个包静默置成 n（不报错），结果就是「配置里写了 =y、
+          # 刷完机却没有」。这里必须显式断言，避免再发出一个缺包固件。
+          # 本次踩到：luci-app-quickfile / luci-app-store 因 luci-lua-runtime、libuci-lua 为 n 被丢弃。
+          miss=0
+          for s in CONFIG_PACKAGE_quickfile CONFIG_PACKAGE_luci-app-quickfile \
+                   CONFIG_PACKAGE_luci-app-store CONFIG_PACKAGE_luci-app-router-tool \
+                   CONFIG_PACKAGE_luci-lib-taskd CONFIG_PACKAGE_luci-lib-xterm CONFIG_PACKAGE_taskd \
+                   CONFIG_PACKAGE_luci-lua-runtime CONFIG_PACKAGE_libstd-rust \
+                   CONFIG_PACKAGE_kmod-xdp-sockets-diag CONFIG_KERNEL_DEBUG_INFO_BTF; do
+            if ! grep -q "^$s=y$" .config; then
+              echo "MISSING: $s（.config 里不是 =y）"
+              miss=$((miss+1))
+            fi
+          done
+          for s in CONFIG_PACKAGE_honk CONFIG_PACKAGE_tailscale CONFIG_PACKAGE_luci-app-honk; do
+            if ! grep -q "^$s=m$" .config; then
+              echo "MISSING: $s（.config 里不是 =m）"
+              miss=$((miss+1))
+            fi
+          done
+          if [ "$miss" -ne 0 ]; then
+            echo "===== 上面这些符号没有按预期生效，说明它们的某个依赖在 Kconfig 里是 n ====="
+            grep -nE 'CONFIG_PACKAGE_(luci-app-quickfile|luci-app-store|luci-lua-runtime|libuci-lua)' .config || true
+            exit 1
+          fi
+          echo '插件配置校验通过'
 
       - name: Cache compiler output
         uses: actions/cache@v4
