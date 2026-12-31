@@ -57,31 +57,26 @@ jobs:
             "configs/${{ inputs.target }}.config" \
             configs/release.config .config.ci configs/zk-apps.config > .config
           echo '===== A) kconfig.pl 输出（defconfig 之前）====='
-          grep -nE 'PACKAGE_(luci-app-quickfile|luci-app-store|quickfile|luci-lua-runtime|luci-lib-taskd|luci-lib-xterm|taskd|mount-utils|libuci-lua|luci-app-router-tool)' .config || true
+          grep -nE 'PACKAGE_(luci-app-quickfile|luci-app-store|quickfile|luci-lua-runtime|luci-lib-taskd|luci-lib-xterm|taskd|mount-utils|libuci-lua|luci-app-router-tool|ucode)=' .config || true
 
-          make defconfig 2>&1 | tail -n 40
+          make defconfig 2>&1 | tail -n 30
 
           echo '===== B) defconfig 之后 ====='
-          grep -nE 'PACKAGE_(luci-app-quickfile|luci-app-store|quickfile|luci-lua-runtime|luci-lib-taskd|luci-lib-xterm|taskd|mount-utils|libuci-lua|luci-app-router-tool)' .config || true
+          grep -nE 'PACKAGE_(luci-app-quickfile|luci-app-store|quickfile|luci-lua-runtime|luci-lib-taskd|luci-lib-xterm|taskd|mount-utils|libuci-lua|luci-app-router-tool|ucode)=' .config || true
+          echo '----- 未被选中的会以上面的省略形式出现，这里补看 not set 行'
+          grep -nE 'CONFIG_PACKAGE_(luci-app-quickfile|luci-app-store)' .config || echo '两者都没出现在 .config 里（=被 defconfig 丢弃）'
 
-          echo '===== C) tmp/.config-package.in 里 symbol 是否存在 ====='
-          for s in PACKAGE_luci-app-quickfile PACKAGE_luci-app-store PACKAGE_luci-lua-runtime PACKAGE_mount-utils PACKAGE_libuci-lua PACKAGE_quickfile PACKAGE_luci-app-router-tool; do
-            printf '%s : ' "$s"
-            grep -c "^config $s$" tmp/.config-package.in || true
-          done
+          echo '===== C) tmp/.config-package.in 是否存在 ====='
+          make prepare-tmpinfo 2>&1 | tail -5 || true
+          ls -la tmp/.config-package.in 2>/dev/null || echo 'NO tmp/.config-package.in'
 
-          echo '===== D) 两个包的 Kconfig 定义块 ====='
-          for s in PACKAGE_luci-app-quickfile PACKAGE_luci-app-store; do
-            echo "----- $s"
-            grep -A8 "^config $s$" tmp/.config-package.in || echo 'NOT DEFINED'
-          done
-
-          echo '===== E) 包 metadata 里的 DEPENDS ====='
-          grep -nE "luci-app-quickfile|luci-app-store" tmp/run/*.json 2>/dev/null | head -5 || true
-          for d in package/luci-app-quickfile package/istore/luci-app-store; do
-            echo "----- $d"
-            [ -f "$d/Makefile" ] && make -C "$d" DUMP=1 2>/dev/null | grep -E '^(Package|Depends|Provides|Version|Section):' | head -20 || echo MISSING
-          done
-          echo '===== F) luci-lua-runtime 提供者 ====='
-          ls -d feeds/luci/luci-lua-runtime package/feeds/luci/luci-lua-runtime 2>/dev/null || echo 'no luci-lua-runtime in feeds'
+          echo '===== D) 相关 symbol 的定义块 ====='
+          if [ -f tmp/.config-package.in ]; then
+            for s in luci-app-quickfile luci-app-store luci-lua-runtime; do
+              echo "----- PACKAGE_$s"
+              n=$(grep -c "config PACKAGE_$s\b" tmp/.config-package.in || true)
+              echo "count=$n"
+              grep -A10 "config PACKAGE_$s\b" tmp/.config-package.in | head -12
+            done
+          fi
           echo done
