@@ -79,4 +79,15 @@ jobs:
               grep -A10 "config PACKAGE_$s\b" tmp/.config-package.in | head -12
             done
           fi
+
+          echo '===== E) 两个 LuCI 包的 DUMP 直接输出 ====='
+          for d in package/luci-app-quickfile package/istore/luci-app-store; do
+            echo "----- $d"
+            make -C "$d" DUMP=1 2>&1 | grep -E '^(Package|Depends|Version|Section|Title|LUCI|\w+):' | head -25 || echo "DUMP FAILED"
+            make -C "$d" DUMP=1 2>&1 | grep -iE 'error|warning|cannot|no such' | head -10 || true
+          done
+          echo '===== F) 同名包是否重复 ====='
+          find . -path ./build_dir -prune -o -name 'luci-app-quickfile' -print 2>/dev/null | head
+          echo '===== G) xz / tar 相关 ====='
+          grep -nE 'PACKAGE_(TAR_XZ|xz-utils|tar)' .config | head -5
           echo done
