@@ -201,6 +201,17 @@ jobs:
       - name: Build ${{ matrix.target }}
         run: |
           set +e
+          # mt76 的 137/138 补丁是给 pbs05/mt76 分支（带 mt7915/npu.c）写的；
+          # 当前 .config 没选 airoha-en7581-mt7916-npu-firmware 时 Makefile 会走
+          # openwrt/mt76（2026.12.09~d51a5f8f），那里没有 npu.c，137 必然 Hunk FAILED，
+          # 表现为 mt76 0.3 秒 "failed to build"、日志里一句子输出都没有。按 .config 决定去留。
+          if grep -q '^CONFIG_PACKAGE_airoha-en7581-mt7916-npu-firmware=' .config; then
+            echo "mt76: NPU 源（pbs05/mt76），保留 137/138 补丁"
+          else
+            echo "mt76: upstream 源（openwrt/mt76），移除 NPU/SER 专用补丁 137/138"
+            rm -f package/kernel/mt76/patches/137-*.patch package/kernel/mt76/patches/138-*.patch
+          fi
+          ls -1 package/kernel/mt76/patches/ || true
           make -j"$(nproc)" 2>&1 | tee /tmp/build.log
           rc=${PIPESTATUS[0]}
           echo "world rc=$rc"
