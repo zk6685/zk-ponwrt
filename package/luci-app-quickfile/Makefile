@@ -6,6 +6,7 @@ include $(TOPDIR)/rules.mk
 # 这个 Kconfig 符号根本不存在（配置里写 =y 也无效果，defconfig 后 LuCI 界面没有）
 # 参照 package/luci-app-honk 显式指定 PKG_NAME。
 PKG_NAME:=luci-app-quickfile
+LUCI_NAME:=luci-app-quickfile
 
 LUCI_TITLE:=LuCI File Manager module
 LUCI_DEPENDS:=+quickfile
