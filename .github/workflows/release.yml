@@ -378,23 +378,6 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          args=(
-            "$RELEASE_TAG"
-            release/*
-            --repo "$GITHUB_REPOSITORY"
-            --target "$GITHUB_SHA"
-            --title "PonWrt DAEPON $RELEASE_TAG"
-            --notes "DAEPON 固件（airoha an7581 + an7583，独立镜像格式，hostname DAEPON，build by zk6685）
-
-          内置：dae/daed 所需的 DEVEL、DEBUG_INFO(BTF/BTF_MODULES)、CGROUPS、CGROUP_BPF、BPF_EVENTS、BPF_TOOLCHAIN_HOST、XDP_SOCKETS、kmod-xdp-sockets-diag 全量开启；kmod-sched-core/sched-bpf/veth 已内置。
-
-          不预装（改为自行安装）：honk、tailscale 本体与对应 LuCI/中文包已编成 apk，随 packages 包提供。
-
-          新增：中继 AP 模式 luci-app-router-tool（含 LuCI 25.12 补丁）、quickfile 文件管理器（luci-app-quickfile + 中文）。"
-          )
-          if [ "$PRERELEASE" = true ]; then
-            args+=(--prerelease)
-          fi
           NOTES="DAEPON 固件（airoha an7581 + an7583，独立镜像格式，hostname DAEPON，build by zk6685）
 
           内置：dae/daed 所需的 DEVEL、DEBUG_INFO(BTF/BTF_MODULES)、CGROUPS、CGROUP_BPF、BPF_EVENTS、BPF_TOOLCHAIN_HOST、XDP_SOCKETS、kmod-xdp-sockets-diag 全量开启；kmod-sched-core/sched-bpf/veth 已内置。
